@@ -14,8 +14,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -26,9 +29,12 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import eu.kanade.presentation.theme.TachiyomiTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -37,6 +43,8 @@ import mihon.icons.materialsymbols.rounded.BookmarkAdd
 import mihon.icons.materialsymbols.rounded.BookmarkRemove
 
 private fun Context.reading(id: String) = getSharedPreferences("epub-$id", Context.MODE_PRIVATE)
+
+private val imageDispatcher = Dispatchers.IO.limitedParallelism(1)
 
 fun epubProgress(context: Context, bookId: String): Int = context.reading(bookId).getInt("percent", 0)
 
@@ -104,7 +112,8 @@ private fun Reader(id: String, book: Epub, exit: () -> Unit) {
     val state = remember { context.reading(id) }
     val options = remember { context.getSharedPreferences("epub-style", Context.MODE_PRIVATE) }
     val sections = book.sections
-    var target by remember { mutableStateOf(Place.decode(state.getString("place", null), sections.size) ?: Place(0)) }
+    var destination by rememberSaveable { mutableStateOf(state.getString("place", null)) }
+    val target = remember(destination) { Place.decode(destination, sections.size) ?: Place(0) }
     var marks by remember {
         mutableStateOf(
             state.getStringSet("marks", null).orEmpty()
@@ -116,11 +125,11 @@ private fun Reader(id: String, book: Epub, exit: () -> Unit) {
     var leading by remember { mutableIntStateOf(options.getInt("line", 16).coerceIn(12, 22)) }
     var serif by remember { mutableStateOf(options.getBoolean("serif", true)) }
     var theme by remember { mutableIntStateOf(options.getInt("theme", 0)) }
-    var sheet by remember { mutableStateOf("") }
-    var generation by remember { mutableIntStateOf(0) }
+    var sheet by rememberSaveable { mutableStateOf("") }
+    var generation by rememberSaveable { mutableIntStateOf(0) }
 
     fun navigate(place: Place) {
-        target = place
+        destination = place.encode()
         generation++
         sheet = ""
     }
@@ -171,7 +180,15 @@ private fun Reader(id: String, book: Epub, exit: () -> Unit) {
                     }
             }
             DisposableEffect(list) {
-                onDispose { savePosition() }
+                val lifecycle = (context as? EpubReaderActivity)?.lifecycle
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_PAUSE) savePosition()
+                }
+                lifecycle?.addObserver(observer)
+                onDispose {
+                    lifecycle?.removeObserver(observer)
+                    savePosition()
+                }
             }
         }
         Scaffold(
@@ -262,7 +279,8 @@ private fun Reader(id: String, book: Epub, exit: () -> Unit) {
 
     if (sheet.isNotEmpty()) {
         ModalBottomSheet(onDismissRequest = { sheet = "" }) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 18.dp)) {
+            val scroll = if (sheet == "Appearance") Modifier.verticalScroll(rememberScrollState()) else Modifier
+            Column(Modifier.fillMaxWidth().then(scroll).padding(horizontal = 20.dp).padding(bottom = 18.dp)) {
                 if (sheet == "Appearance") {
                     Text("Appearance", style = MaterialTheme.typography.titleLarge)
                     Adjustment("Text size", fontSize, 14..34) { fontSize = it }
@@ -277,12 +295,14 @@ private fun Reader(id: String, book: Epub, exit: () -> Unit) {
                         }
                     }
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (name in listOf("Contents", "Bookmarks")) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (name in listOf("Contents", "Bookmarks", "Search")) {
                             FilterChip(sheet == name, { sheet = name }, { Text(name) })
                         }
                     }
-                    if (sheet == "Contents") {
+                    if (sheet == "Search") {
+                        SearchBook(book, ::navigate)
+                    } else if (sheet == "Contents") {
                         LazyColumn(state = rememberLazyListState(index)) {
                             itemsIndexed(sections) { i, section ->
                                 Text(
@@ -318,6 +338,67 @@ private fun Reader(id: String, book: Epub, exit: () -> Unit) {
 }
 
 @Composable
+private fun SearchBook(book: Epub, navigate: (Place) -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    var term by rememberSaveable { mutableStateOf("") }
+    var results by remember { mutableStateOf<EpubMatches?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(term) {
+        results = null
+        failed = false
+        if (term.isNotEmpty()) {
+            try {
+                results = withContext(Dispatchers.IO) { book.search(term) { ensureActive() } }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                failed = true
+            }
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = {
+                text = it.take(128)
+                term = ""
+            },
+            modifier = Modifier.weight(1f),
+            label = { Text("Find in book") },
+            singleLine = true,
+        )
+        TextButton(enabled = text.isNotBlank(), onClick = { term = text.trim() }) { Text("Find") }
+    }
+    val matches = results
+    when {
+        term.isBlank() -> Unit
+        failed -> Text("Couldn’t search this book.")
+        matches == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
+        else -> {
+            val summary = when {
+                matches.hits.size == 100 -> "First 100 matching paragraphs"
+                matches.partial -> "Partial results. Some sections could not be searched."
+                matches.hits.isEmpty() -> "No matching paragraphs"
+                else -> null
+            }
+            if (summary != null) Text(summary, Modifier.padding(vertical = 8.dp))
+            LazyColumn {
+                itemsIndexed(matches.hits) { _, hit ->
+                    Column(
+                        Modifier.fillMaxWidth().clickable { navigate(Place(hit.section, hit.block)) }
+                            .padding(vertical = 12.dp),
+                    ) {
+                        Text(book.sections[hit.section].label, style = MaterialTheme.typography.labelMedium)
+                        Text(hit.snippet)
+                    }
+                    HorizontalDivider()
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun Adjustment(label: String, value: Int, range: IntRange, display: Number = value, update: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text(label, Modifier.weight(1f))
@@ -332,7 +413,7 @@ private fun Illustration(book: Epub, image: String, label: String, ink: Color) {
     var bitmap by remember(image) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var failed by remember(image) { mutableStateOf(false) }
     LaunchedEffect(image) {
-        bitmap = withContext(Dispatchers.IO) {
+        bitmap = withContext(imageDispatcher) {
             runCatching {
                 val bytes = book.imageBytes(image)
                 val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }

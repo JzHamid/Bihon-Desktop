@@ -14,6 +14,8 @@ To recover, locate the pre-update snapshot with **Help > Open upgrade backups**.
 
 Bihon Android has the independent package ID `app.bihon.android`. It does not replace Mihon or the existing Android fork. Transfer a library using an exported backup and verify the restored entries; downloads and EPUBs are separate. There is no automatic cross-device sync.
 
+The 0.5.0 Android candidate uses the test APK track. The earlier 0.4.0 test APK may have a different certificate. **Before replacing a test build**, create a manga backup in Settings and copy it, your chapter downloads and your original EPUBs outside app storage. Verify those copies. Android may reject an in-place install. Uninstalling clears private data, including book progress and bookmarks, which are absent from manga backups. Keep the older installation if losing this data would be unacceptable.
+
 Install new production APKs over the existing Bihon Android app. Every production APK must use the same signing key and an increasing versionCode. Keep the original signing key and passwords backed up privately; replacing them prevents in-place updates. A `-test.apk` is a CI test artifact, uses disposable Android Debug signing, and is not a production update channel. No persistent release key was created without owner authorization.
 
 ## Maintainer releases

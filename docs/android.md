@@ -2,7 +2,15 @@
 
 Bihon Android is the native Android reader based on [Mihon v0.21.2](https://github.com/mihonapp/mihon/releases/tag/v0.21.2). Android 8.0 (API 26) or later is required. It has its own application ID, `app.bihon.android`, and storage. Installing it does not replace Mihon or the older Bihon fork.
 
-The native reader supports manga, webtoons, local comic archives, extensions, downloads, backups and self-hosted tracking. The desktop EPUB reader and desktop data folder are separate; this Android build does not add native EPUB support or automatic desktop synchronization.
+The native reader supports manga, webtoons, local comic archives, extensions, downloads, backups and self-hosted tracking. Open **More > Books** or select the Books icon in Library. The shelf keeps its own offline copies and reading positions on this device. Desktop and Android do not automatically sync.
+
+## Books
+
+- **Import EPUB** copies a DRM-free book of up to 128 MiB from the system picker. Identical files share one entry. Removing a book from the shelf removes its managed copy and reading state. Your original stays in place.
+- **Discover** searches Project Gutenberg by title or author. Browse to an edition and choose **Save EPUB**. **Add OPDS** accepts public HTTPS feeds with navigation and free EPUB downloads in Atom or JSON. Paid storefronts, private network catalogs and login flows are unsupported.
+- Read offline with chapter navigation, **Contents > Search** (up to 100 matching paragraphs), adjustable type, line spacing, automatic, light, sepia and black themes, saved progress and passage bookmarks. The native reader reflows text and displays common raster images. Publisher CSS, interactive elements and fixed layouts are outside this version’s scope.
+- Keep original files outside app storage. The Android manga backup excludes EPUBs, book progress, bookmarks and catalogs. Uninstalling removes these.
+- Test builds may have different signing keys. See [Updating](../UPDATING.md) before switching.
 
 Keiyoushi is added automatically once on first launch, including offline launches, using its pinned native store URL and published signing identity. Open **Browse > Extensions** after connecting to the internet to fetch available extensions. Existing stores are preserved, repeated launches do not add duplicates, and removing Keiyoushi later is respected. Extensions are installed only when you choose them, using Android's normal installation confirmation and signature verification.
 

@@ -1,3 +1,13 @@
+# Verifying Bihon 0.5.0
+
+For actual results, follow the [platform build](https://github.com/JzHamid/Bihon-Desktop/actions/workflows/build.yml) for the exact release commit. The release notes identify the run and any remaining gaps. The older results below apply only to 0.4.0.
+
+- The desktop pipeline runs lint, TypeScript, tests, production builds and packaged exercises. See [PACKAGED-SMOKE.md](PACKAGED-SMOKE.md) for the isolated EPUB bookmark, upgrade and restart checks.
+- Android runs JVM tests for EPUB parsing and bounded resources, managed copies and OPDS, database migration checks and APK identity checks. The disposable emulator tests cover the shelf, Discover, offline chapter navigation, bookmarks and progress on restart. They seed a synthetic managed book, so the native file picker and physical devices still need separate verification.
+- Neither platform's automated checks establish compatibility with every publisher layout, catalog or manga extension. Android test signatures are disposable.
+
+---
+
 # Verification: Bihon 0.4.0 candidate
 
 Verified on 2026-10-16. All five jobs passed in [Actions run 38848161461](https://github.com/JzHamid/Bihon-Desktop/actions/runs/38848161461), application/test source `fb150dc7ed3aa2d7150798aa4e5ad1ac60b562f3`, including automatic Android extension-store setup. This report is a subsequent documentation-only update; it does not change the tested application.

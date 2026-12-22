@@ -1,24 +1,30 @@
 # Bihon
 
-A local manga and webtoon reader for **Windows, Linux, and Android**. Desktop also reads DRM-free EPUB books. Each device keeps its own library; no account or hosted Bihon service is required.
+Read manga, webtoons and DRM-free EPUBs on **Windows, Linux and Android**. Each device keeps its own library; no account or hosted Bihon service is required.
 
 | Platform | Package | Engine | Library data |
 | --- | --- | --- | --- |
-| Windows x64 | `Bihon-Setup-0.4.0-x64.exe` | Bundled Suwayomi, Java, Electron | `%LOCALAPPDATA%\Bihon` |
-| Linux x64 | `Bihon-0.4.0-x86_64.AppImage` or `.deb` | Bundled Suwayomi, Java, Electron | `$XDG_DATA_HOME/Bihon` or `~/.local/share/Bihon` |
-| Android 8+ | `Bihon-Android-0.4.0.apk` | Native Mihon 0.21.2 adaptation | Android app storage, separate from Mihon |
+| Windows x64 | `Bihon-Setup-0.5.0-x64.exe` | Bundled Suwayomi, Java, Electron | `%LOCALAPPDATA%\Bihon` |
+| Linux x64 | `Bihon-0.5.0-x86_64.AppImage` or `.deb` | Bundled Suwayomi, Java, Electron | `$XDG_DATA_HOME/Bihon` or `~/.local/share/Bihon` |
+| Android 8+ | `Bihon-Android-0.5.0-test.apk` | Native Mihon 0.21.2 adaptation | Android app storage, separate from Mihon |
 
-Version 0.4.0 is a release candidate until the checks in [VERIFICATION.md](VERIFICATION.md) pass. An Android filename ending in `-test.apk` uses disposable test signing and is for CI validation only. Production Android releases require a persistent Bihon signing identity.
+The 0.5.0 candidate targets Windows and Android. Linux remains a supported build target. See [verification](VERIFICATION.md). An Android filename ending in `-test.apk` uses disposable test signing and is for CI validation only. Production Android releases require a persistent Bihon signing identity.
 
 ## Install
 
 **Windows:** close the existing app, run the newer installer over it, then open Bihon. Java is included. The installer is unsigned.
 
-**Linux:** install the `.deb` with `sudo apt install ./Bihon-0.4.0-amd64.deb`, or mark the AppImage executable and open it. AppImage needs FUSE 2 support; if unavailable, run `./Bihon-0.4.0-x86_64.AppImage --appimage-extract-and-run`. Use a graphical desktop with X11 or Xwayland (`DISPLAY` must be set for extension WebViews). On systems that restrict unprivileged user namespaces, use the Debian package so its installed sandbox helper and AppArmor integration can operate. The Debian package declares the desktop libraries it needs. ARM Linux is not supported by this release.
+**Linux:** install the `.deb` with `sudo apt install ./Bihon-0.5.0-amd64.deb`, or mark the AppImage executable and open it. AppImage needs FUSE 2 support; if unavailable, run `./Bihon-0.5.0-x86_64.AppImage --appimage-extract-and-run`. Use a graphical desktop with X11 or Xwayland (`DISPLAY` must be set for extension WebViews). On systems that restrict unprivileged user namespaces, use the Debian package so its installed sandbox helper and AppArmor integration can operate. The Debian package declares the desktop libraries it needs. ARM Linux is not supported by this release.
 
-**Android:** install the production APK and allow your browser/file manager to install it when Android asks. Keiyoushi is configured automatically on first launch; open **Browse > Extensions** to choose an extension. Later removal of the store is respected. Bihon installs alongside Mihon. Existing Mihon data is not overwritten; export a backup in Mihon and restore it in Bihon, keeping your original. See [Android details](docs/android.md) for capabilities and build instructions.
+**Android:** the 0.5.0 candidate is a test build. Before switching test builds, export your manga backup and copy your downloads and original EPUBs outside app storage. See [Updating](UPDATING.md) for signing and data precautions. Keiyoushi is configured automatically on first launch; open **Browse > Extensions** to choose an extension. Later removal of the store is respected. Bihon installs alongside Mihon. Existing Mihon data is not overwritten; export a backup in Mihon and restore it in Bihon, keeping your original. See [Android details](docs/android.md) for capabilities and build instructions.
 
-Desktop and Android have separate databases and downloads. There is no automatic phone/PC sync. Android uses Mihon's native manga reader; the desktop EPUB/OPDS shelf is not included. Third-party OAuth trackers that depend on Mihon's app registrations are unavailable in this independent Android build; self-hosted trackers and MangaUpdates remain available.
+Desktop and Android have separate databases and downloads. There is no automatic phone/PC sync. Android retains Mihon’s native manga reader. Third-party OAuth trackers that depend on Mihon's app registrations are unavailable in this independent Android build; self-hosted trackers and MangaUpdates remain available.
+
+## Read books on Android
+
+Open **More > Books** or tap the Books icon in Library. Choose **Import EPUB** to make a private offline copy, or **Discover** to search Project Gutenberg or add a public HTTPS OPDS catalog. Open a title and select **Save EPUB** for your preferred edition. Tap the book on your shelf to read. Use the bookmark icon to mark a passage, then reopen it from **Bookmarks**.
+
+Android supports reflowed text and common embedded images, with adjustable fonts, line spacing and themes. Keep the original files. Manga backups exclude books, their bookmarks and their reading progress.
 
 ## Read on desktop
 
@@ -28,7 +34,7 @@ Desktop and Android have separate databases and downloads. There is no automatic
 
 Use **Ctrl + wheel**, a trackpad pinch, or the reader's minus/percentage/plus controls to zoom artwork. Drag to pan. **Ctrl+0** or **Escape** resets zoom; Escape at fit leaves the reader. **F11** toggles fullscreen. Library cards mark whole-number gaps in fetched chapter metadata; chapters never reported by a source cannot be detected.
 
-Open **Books** to import owned DRM-free EPUB files. Originals are preserved; verified managed copies live under the chosen downloads folder. The reader supports contents, search, page/scroll modes, typography, themes, and saved CFI progress. **Books > Discover** includes Project Gutenberg and supports unauthenticated legal OPDS 1.2/2.0 catalogs. Public catalogs require HTTPS; private-network HTTP requires explicit approval. DRM bypass and paid/authenticated storefronts are not supported.
+Open **Books** to import owned DRM-free EPUB files. Originals are preserved; verified managed copies live under the chosen downloads folder. The reader supports contents, search, page/scroll modes, typography, themes, and saved CFI progress. Press **Ctrl+D** to bookmark a passage. Use **Bookmarks** to return to it or remove it. **Books > Discover** includes Project Gutenberg and supports unauthenticated legal OPDS 1.2/2.0 catalogs. Public catalogs require HTTPS; private-network HTTP requires explicit approval. DRM bypass and paid/authenticated storefronts are not supported.
 
 ## Data and updates
 

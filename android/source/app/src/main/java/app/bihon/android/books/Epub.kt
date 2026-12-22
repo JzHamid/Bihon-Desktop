@@ -7,7 +7,7 @@ import org.jsoup.nodes.Element
 import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
 import org.jsoup.parser.Parser
-import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
 import java.io.File
 import java.net.URLDecoder
 import java.util.zip.ZipFile
@@ -18,6 +18,10 @@ private const val MAX_TOTAL_BYTES = 512L * 1024 * 1024
 private const val MAX_CHAPTERS = 5000
 
 internal data class Section(val path: String, val label: String)
+
+internal data class EpubHit(val section: Int, val block: Int, val snippet: String)
+
+internal data class EpubMatches(val hits: List<EpubHit>, val partial: Boolean)
 
 internal data class Passage(
     val text: String,
@@ -34,9 +38,46 @@ internal data class Epub(
     private val images: Set<String>,
 ) {
     // Each operation owns its ZipFile. No extracted files, shared streams or external requests.
-    fun passages(index: Int): List<Passage> = ZipFile(file).use { zip ->
+    fun passages(index: Int): List<Passage> = ZipFile(file).use { it.readChapter(index) }
+
+    // Scan one chapter at a time. No index, reading history or search terms are written to disk.
+    fun search(query: String, checkActive: () -> Unit): EpubMatches = ZipFile(file).use { zip ->
+        val needle = query.trim()
+        require(needle.length in 1..128)
+        val hits = mutableListOf<EpubHit>()
+        var partial = false
+        var remaining = 64L * 1024 * 1024
+        for ((index, section) in sections.withIndex()) {
+            checkActive()
+            val entry = zip.getEntry(section.path)
+            if (entry == null || entry.size !in 1..remaining) {
+                partial = true
+                continue
+            }
+            remaining -= entry.size
+            val blocks = try {
+                zip.readChapter(index)
+            } catch (_: Exception) {
+                partial = true
+                continue
+            }
+            for ((block, passage) in blocks.withIndex()) {
+                val position = passage.text.indexOf(needle, ignoreCase = true)
+                if (position < 0) continue
+                val start = (position - 42).coerceAtLeast(0)
+                val end = (position + needle.length + 70).coerceAtMost(passage.text.length)
+                val snippet = (if (start > 0) "…" else "") + passage.text.substring(start, end) +
+                    (if (end < passage.text.length) "…" else "")
+                hits.add(EpubHit(index, block, snippet))
+                if (hits.size == 100) return@use EpubMatches(hits, partial = true)
+            }
+        }
+        EpubMatches(hits, partial)
+    }
+
+    private fun ZipFile.readChapter(index: Int): List<Passage> {
         val path = sections[index].path
-        val doc = zip.document(path, html = true)
+        val doc = document(path, html = true)
         doc.select("script, style, template, iframe, object, form, audio, video, [hidden]").remove()
         val result = mutableListOf<Passage>()
         val line = StringBuilder()
@@ -82,7 +123,7 @@ internal data class Epub(
         }
         visit(doc.body(), 0)
         flush()
-        result
+        return result
     }
 
     fun imageBytes(path: String): ByteArray {
@@ -118,18 +159,12 @@ internal fun resolveResource(base: String, reference: String): String? {
 private fun ZipFile.boundedBytes(path: String, limit: Int): ByteArray {
     val entry = requireNotNull(getEntry(path)) { "Missing EPUB resource" }
     require(entry.size in 0L..limit.toLong()) { "Oversized EPUB resource" }
-    val bytes = ByteArrayOutputStream()
-    getInputStream(entry).use { stream ->
-        val buffer = ByteArray(16384)
-        while (true) {
-            val count = stream.read(buffer)
-            if (count < 0) break
-            require(bytes.size() + count <= limit) { "Oversized EPUB resource" }
-            bytes.write(buffer, 0, count)
-        }
+    val bytes = ByteArray(entry.size.toInt())
+    DataInputStream(getInputStream(entry)).use { stream ->
+        stream.readFully(bytes)
+        require(stream.read() == -1) { "Oversized EPUB resource" }
     }
-    require(bytes.size().toLong() == entry.size) { "Truncated EPUB resource" }
-    return bytes.toByteArray()
+    return bytes
 }
 
 private fun ZipFile.document(path: String, html: Boolean = false): Document {

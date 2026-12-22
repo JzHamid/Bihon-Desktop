@@ -63,6 +63,19 @@ class EpubTest {
     }
 
     @Test
+    fun findsParagraphsAndBoundsWork(@TempDir folder: File) {
+        val book = openEpub(fixture(folder))
+        book.search(" THERE ") {} shouldBe EpubMatches(listOf(EpubHit(0, 1, "Hello there!")), partial = false)
+        book.search("End") {}.hits.single().section shouldBe 1
+        book.search("script") {}.hits shouldBe emptyList<EpubHit>()
+        runCatching { book.search("sample") { error("Cancelled") } }.isFailure shouldBe true
+        val many = fixture(folder, mapOf("OPS/text/b.xhtml" to "<p>target</p>".repeat(500)))
+        val matches = openEpub(many).search("target") {}
+        matches.hits.size shouldBe 100
+        matches.partial shouldBe true
+    }
+
+    @Test
     fun rejectsEncryptedAndOversizedBooks(@TempDir folder: File) {
         val file = fixture(folder, mapOf("META-INF/encryption.xml" to "<EncryptionMethod Algorithm='other'/>"))
         runCatching { openEpub(file) }.isFailure shouldBe true

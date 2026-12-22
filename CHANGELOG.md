@@ -1,5 +1,12 @@
 ﻿# Changelog
 
+## 0.5.0 (Windows and Android candidate)
+
+- Android gains **Books** in Library and More. Import DRM-free EPUBs, read offline, choose fonts, line spacing and themes, navigate chapters and save passage bookmarks. Books reopen at your last position.
+- Discover titles on Project Gutenberg and browse public HTTPS OPDS catalogs. Save free EPUB editions directly to Books.
+- On Windows, press **Ctrl+D** to mark an EPUB passage. Revisit or remove it in **Bookmarks**. Reading position is saved when leaving the reader. The shelf now shows bookmark counts, clearer import failures and an option to clear an empty search.
+- The Android APK remains test-signed. Check the backup instructions in UPDATING.md before installing. Each device has its own library.
+
 ## 0.4.0 (release candidate)
 
 - Add Linux x64 AppImage and Debian packages with a bundled JVM and extension WebView, verified platform downloads, Linux data paths, native process startup/shutdown, and case-sensitive folder migration.

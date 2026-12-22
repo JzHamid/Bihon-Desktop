@@ -4,6 +4,86 @@ const { setTimeout: sleep } = require('node:timers/promises');
 const { root, upstream, defaultDirectory } = require('./android-prepare.cjs');
 const { findAndroidTool, runAndroidTool } = require('./android-sdk.cjs');
 const { readDefaultStoreEvidence } = require('./android-store-evidence.cjs');
+const { makeEpub } = require('./test-epub.cjs');
+const { createHash } = require('node:crypto');
+
+function buttonCenter(xml, label) {
+  for (const [node] of xml.matchAll(/<node\s[^>]*>/g)) {
+    if (!node.includes('package="' + upstream.applicationId + '"')) continue;
+    const mergedBook = label === 'Bihon Smoke Book' && node.includes('text="Bihon Smoke Book');
+    if (!mergedBook && !node.includes('text="' + label + '"') && !node.includes('content-desc="' + label + '"')) continue;
+    const bounds = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node);
+    if (!bounds) continue;
+    const [left, top, right, bottom] = bounds.slice(1).map(Number);
+    if (right > left && bottom > top) return [Math.floor((left + right) / 2), Math.floor((top + bottom) / 2)];
+  }
+  throw new Error('No visible Android control for ' + label);
+}
+
+// Called only after verifying both a fresh installation and a disposable,
+// rooted emulator. Seed a managed copy to avoid relying on vendor file pickers.
+async function smokeBooks(command, output) {
+  const app = upstream.applicationId;
+  const start = () => {
+    const result = command(['shell', 'am', 'start', '-W', '-n', app + '/app.bihon.android.books.BookShelfActivity']);
+    if (!/Status:\s*ok/.test(result)) throw new Error('Failed to open Android Books: ' + result);
+  };
+  const tap = (xml, label) => command(['shell', 'input', 'tap', ...buttonCenter(xml, label).map(String)]);
+  async function screen(name, ...texts) {
+    const remote = '/sdcard/bihon-' + name;
+    const local = path.join(output, name);
+    let failure = texts.join(', ');
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await sleep(750);
+      try {
+        command(['shell', 'uiautomator', 'dump', remote + '.xml'], { timeout: 18000 });
+        command(['pull', remote + '.xml', local + '.xml']);
+        const xml = fs.readFileSync(local + '.xml', 'utf8');
+        if (!xml.includes('package="' + app + '"') || !texts.every(text => xml.includes(text))) continue;
+        command(['shell', 'screencap', '-p', remote + '.png']);
+        command(['pull', remote + '.png', local + '.png']);
+        return xml;
+      } catch (error) { failure = error.message; }
+    }
+    throw new Error('Android Books did not render ' + name + ': ' + failure);
+  }
+
+  start();
+  tap(await screen('books-empty', 'Import EPUB', 'Discover'), 'Discover');
+  await screen('books-discover', 'Project Gutenberg', 'Add OPDS');
+  command(['shell', 'am', 'force-stop', app]);
+  const fixture = makeEpub();
+  const id = createHash('sha256').update(fixture).digest('hex');
+  const files = '/data/user/0/' + app + '/files';
+  const target = files + '/books/' + id;
+  const uid = command(['shell', 'stat', '-c', '%u', files]).trim();
+  if (!/^\d+$/.test(uid) || Number(uid) < 10000) throw new Error('Unexpected emulator app UID');
+  fs.writeFileSync(path.join(output, 'book.epub'), fixture);
+  fs.writeFileSync(path.join(output, 'info'), 'title=Bihon Smoke Book\nauthor=Bihon Test Fixture\n');
+  command(['shell', 'mkdir', '-p', target]);
+  for (const name of ['book.epub', 'info']) command(['push', path.join(output, name), target + '/' + name]);
+  command(['shell', 'chown', '-R', uid + ':' + uid, files + '/books']);
+  const label = command(['shell', 'ls', '-Zd', files]).match(/u:object_r:app_data_file:s0(?::[c0-9,]+)?/)?.[0];
+  if (label) {
+    for (const entry of [files + '/books', target, target + '/info', target + '/book.epub']) {
+      if (command(['shell', 'ls', '-Zd', entry]).trim().split(/\s+/)[0] !== label) {
+        command(['shell', 'chcon', label, entry]);
+      }
+    }
+  }
+  start();
+  tap(await screen('books-shelf', 'Bihon Smoke Book'), 'Bihon Smoke Book');
+  tap(await screen('books-reading', 'Bihon fixture passage 1.1', 'Next'), 'Next');
+  tap(await screen('books-next', 'Bihon fixture passage 2.1', 'Add bookmark'), 'Add bookmark');
+  tap(await screen('books-bookmarked', 'Remove bookmark'), 'Back to Books');
+  await screen('books-progress', '33% read');
+  command(['shell', 'am', 'force-stop', app]);
+  start();
+  tap(await screen('books-reopened', '33% read'), 'Bihon Smoke Book');
+  tap(await screen('books-resume', 'Bihon fixture passage 2.1', 'Remove bookmark'), 'Remove bookmark');
+  await screen('books-cleared', 'Add bookmark');
+  console.log('Android Books passed: Discover, offline EPUB, chapter navigation, bookmark, progress and cold restart.');
+}
 
 function assertSameProcess(initialPid, currentPid) {
   if (!/^\d+$/.test(initialPid)) throw new Error('Bihon Android process did not survive launch');
@@ -107,6 +187,7 @@ async function smoke(apk = path.join(defaultDirectory, 'app/build/outputs/apk/re
     fs.writeFileSync(path.join(output, 'process.json'), JSON.stringify({ applicationId: appId, initialPid, settledPid: pid, restartInitialPid, restartSettledPid }, null, 2) + '\n');
     const restartedStore = captureStoreEvidence(command, output, 'restart');
     if (JSON.stringify(firstStore) !== JSON.stringify(restartedStore)) throw new Error('Android restart duplicated or changed the configured extension store');
+    await smokeBooks(command, output);
     console.log('Android smoke passed: onboarding and restart healthy; native Keiyoushi store, signing pin and one-time marker persisted without duplicates.');
   } finally {
     try { captureLogcat(adb, path.join(output, 'logcat.txt')); } catch {}
@@ -117,4 +198,4 @@ async function smoke(apk = path.join(defaultDirectory, 'app/build/outputs/apk/re
 }
 
 if (require.main === module) smoke(process.argv[2]).catch(error => { console.error(error.message); process.exitCode = 1; });
-module.exports = { smoke, assertSameProcess, assertHealthyLogs, captureLogcat };
+module.exports = { smoke, assertSameProcess, assertHealthyLogs, captureLogcat, buttonCenter };
