@@ -99,7 +99,7 @@ class BookService {
     this.queue = operation.catch(() => {});
     return operation;
   }
-  async list() { const state = await this.state(); return state.books; }
+  async list() { await this.queue; const state = await this.state(); return state.books; }
   async catalogs() { const state = await this.state(); return state.catalogs; }
   async importFiles(files, source = { kind: 'import' }) {
     await fs.mkdir(this.booksDir, { recursive: true });
@@ -157,6 +157,23 @@ class BookService {
       const book = state.books.find(item => item.id === id); if (!book) throw new Error('Book not found.');
       book.progress = { fraction: normalizeFraction(progress.fraction), cfi: cleanText(progress.cfi, 4000) || undefined, updatedAt: new Date().toISOString() };
       return book.progress;
+    });
+  }
+  async setBookmark(id, bookmark, enabled) {
+    return this.mutate(state => {
+      const book = state.books.find(item => item.id === id);
+      if (!book) throw new Error('Book not found.');
+      const cfi = bookmark?.cfi;
+      if (typeof enabled !== 'boolean' || typeof cfi !== 'string' || cfi.length > 4000 ||
+          !/^epubcfi\(\/[^\u0000-\u001f\u007f]+\)$/.test(cfi)) throw new Error('Invalid bookmark location.');
+      const bookmarks = book.bookmarks ??= [];
+      const index = bookmarks.findIndex(item => item.cfi === cfi);
+      if (enabled && index === -1) {
+        bookmarks.push({ cfi, label: cleanText(bookmark.label, 160), fraction: normalizeFraction(bookmark.fraction) });
+        bookmarks.sort((a, b) => a.fraction - b.fraction);
+      }
+      if (!enabled && index !== -1) bookmarks.splice(index, 1);
+      return bookmarks;
     });
   }
   async remove(id) {

@@ -229,6 +229,10 @@ async function run() {
     };
     await expectTurn(() => next.click(), 'Next page navigation');
     await expectTurn(() => page.keyboard.press('ArrowRight'), 'keyboard page navigation');
+    await page.keyboard.press('Control+d');
+    await page.getByRole('button', { name: 'Bookmarks', exact: true }).click();
+    await page.getByRole('button', { name: /^Go to bookmark:/ }).waitFor();
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Contents', exact: true }).click();
     await page.getByRole('dialog', { name: 'Contents', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Chapter 2', exact: true }).waitFor();
@@ -246,6 +250,8 @@ async function run() {
       return saved.books[0].progress.fraction > 0.3 && !!saved.books[0].progress.cfi;
     }, 'saved EPUB location');
     const savedBook = (await readJson(path.join(stateDir, 'books.json'))).books[0];
+    assert.equal(savedBook.bookmarks.length, 1);
+    assert.ok(savedBook.bookmarks[0].fraction < 0.3);
     await page.screenshot({ path: path.join(artifactDir, 'epub-reader.png') });
     pass('EPUB pages, navigation, contents, appearance, and saved reading location');
 
@@ -322,8 +328,20 @@ async function run() {
     assert.deepEqual(Buffer.from(await (await request(`${route}/page/1`)).arrayBuffer()), image);
     const [restoredBook] = await page.evaluate(() => window.bihon.books.list());
     assert.equal(restoredBook.progress.cfi, savedBook.progress.cfi);
+    assert.deepEqual(restoredBook.bookmarks, savedBook.bookmarks);
     await page.goto(`${origin}/books/${book.id}/read`);
     await page.waitForFunction(() => document.querySelector('foliate-view')?.lastLocation?.fraction > 0.3, null, { timeout: 30000 });
+    await page.getByRole('button', { name: 'Bookmarks', exact: true }).click();
+    await page.getByRole('button', { name: /^Go to bookmark:/ }).click();
+    await page.waitForFunction(() => document.querySelector('foliate-view')?.lastLocation?.fraction < 0.3);
+    await page.getByRole('button', { name: 'Bookmarks', exact: true }).click();
+    await page.getByRole('button', { name: /^Remove bookmark:/ }).click();
+    await page.getByText('No bookmarks in this book yet.', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Close reader', exact: true }).click();
+    await page.waitForURL('**/books');
+    await until(async () => (await readJson(path.join(stateDir, 'books.json'))).books[0].progress.fraction < 0.3, 'EPUB progress on reader close');
+    pass('EPUB bookmark shortcut, restart, navigation, removal, and progress on reader close');
     assert.equal(await digest(epub), originalHash);
     assert.deepEqual(errors, [], `Renderer exceptions: ${errors.join('; ')}`);
     const preservedValidation = await json('backup/validate', { method: 'POST', body: await fs.readFile(backupFile) });

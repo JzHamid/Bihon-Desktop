@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('bihon', {
     import: () => ipcRenderer.invoke('bihon:books-import'),
     finalize: (id, metadata) => ipcRenderer.invoke('bihon:books-finalize', id, metadata),
     saveProgress: (id, progress) => ipcRenderer.invoke('bihon:books-progress', id, progress),
+    setBookmark: (id, bookmark, enabled) => ipcRenderer.invoke('bihon:books-bookmark', id, bookmark, enabled),
     remove: id => ipcRenderer.invoke('bihon:books-remove', id),
   },
   catalogs: {
