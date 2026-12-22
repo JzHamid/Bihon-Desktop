@@ -8,8 +8,11 @@
 
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
+import BookmarkIcon from '@mui/icons-material/Bookmark';
+import BookmarkBorderIcon from '@mui/icons-material/BookmarkBorder';
 import ClearIcon from '@mui/icons-material/Clear';
 import CloseIcon from '@mui/icons-material/Close';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import MenuBookIcon from '@mui/icons-material/MenuBook';
 import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import SearchIcon from '@mui/icons-material/Search';
@@ -22,6 +25,7 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
 import LinearProgress from '@mui/material/LinearProgress';
 import Slider from '@mui/material/Slider';
+import Snackbar from '@mui/material/Snackbar';
 import Stack from '@mui/material/Stack';
 import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
@@ -37,7 +41,7 @@ import { AppRoutes } from '@/base/AppRoute.constants.ts';
 import { formatContributor, formatTitle } from '@/features/books/Books.util.ts';
 import { defaultPromiseErrorHandler } from '@/lib/DefaultPromiseErrorHandler.ts';
 
-type ReaderPanel = 'contents' | 'search' | 'appearance' | null;
+type ReaderPanel = 'contents' | 'bookmarks' | 'search' | 'appearance' | null;
 type ReaderFlow = 'paginated' | 'scrolled';
 type ReaderTheme = 'light' | 'dark' | 'sepia';
 type FixedZoom = 'fit-page' | 'fit-width' | '1';
@@ -231,6 +235,9 @@ const getLocationLabel = (location: FoliateLocation) => {
 };
 
 const getPanelTitle = (panel: Exclude<ReaderPanel, null>) => {
+    if (panel === 'bookmarks') {
+        return 'Bookmarks';
+    }
     if (panel === 'contents') {
         return 'Contents';
     }
@@ -245,7 +252,6 @@ export function BookReader() {
     const navigate = useNavigate();
     const host = useRef<HTMLDivElement>(null);
     const view = useRef<View | null>(null);
-    const saveTimer = useRef<number | undefined>(undefined);
     const settingsRef = useRef<ReaderSettings>(DEFAULT_SETTINGS);
     const panelRef = useRef<ReaderPanel>(null);
     const illustrationRef = useRef(false);
@@ -254,6 +260,10 @@ export function BookReader() {
     const searchInput = useRef<HTMLInputElement>(null);
     const keyHandler = useRef<(event: KeyboardEvent) => void>(() => {});
     const [book, setBook] = useState<BookRecord>();
+    const [bookmarks, setBookmarks] = useState<BookBookmark[]>([]);
+    const [bookmarkBusy, setBookmarkBusy] = useState(false);
+    const [notice, setNotice] = useState('');
+    const [openFailed, setOpenFailed] = useState(false);
     const [ready, setReady] = useState(false);
     const [fixedLayout, setFixedLayout] = useState(false);
     const [panel, setPanel] = useState<ReaderPanel>(null);
@@ -320,7 +330,44 @@ export function BookReader() {
         }
     }, [navigateSafely]);
 
+    const bookmarked = bookmarks.some((item) => item.cfi === location.cfi);
+    const changeBookmark = async (item: BookBookmark, enabled: boolean) => {
+        const element = view.current;
+        setBookmarkBusy(true);
+        try {
+            const updated = await window.bihon!.books.setBookmark(bookId, item, enabled);
+            if (element === view.current) {
+                setBookmarks(updated);
+                setNotice(enabled ? 'Bookmark added' : 'Bookmark removed');
+            }
+        } catch {
+            setNotice('Could not save bookmarks. Try again.');
+        } finally {
+            setBookmarkBusy(false);
+        }
+    };
+    const toggleBookmark = () => {
+        if (!ready || !location.cfi || bookmarkBusy) {
+            return;
+        }
+        void changeBookmark(
+            {
+                cfi: location.cfi,
+                fraction: location.fraction ?? 0,
+                label: [location.tocItem?.label, getLocationLabel(location)].filter(Boolean).join(' · ') || 'Bookmark',
+            },
+            !bookmarked,
+        );
+    };
+
     keyHandler.current = (event) => {
+        if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'd') {
+            event.preventDefault();
+            if (!event.repeat && !isEditable(event.target)) {
+                toggleBookmark();
+            }
+            return;
+        }
         if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
             event.preventDefault();
             setPanel('search');
@@ -364,19 +411,31 @@ export function BookReader() {
             illustrationRef.current = configureIllustration(document, settingsRef.current.autoFitIllustrations);
             applyReaderSettings(element, settingsRef.current);
         };
+        let pending: FoliateLocation | undefined;
+        let saveTimer: number | undefined;
+        const flushProgress = () => {
+            window.clearTimeout(saveTimer);
+            if (!pending) {
+                return;
+            }
+            const { cfi, fraction = 0 } = pending;
+            pending = undefined;
+            void window.bihon!.books.saveProgress(bookId, { cfi, fraction }).catch(() => {
+                if (!disposed) {
+                    setNotice('Could not save reading progress.');
+                }
+            });
+        };
+        window.addEventListener('pagehide', flushProgress);
         const onRelocate = (event: Event) => {
             const nextLocation = (event as CustomEvent<FoliateLocation>).detail;
             setLocation(nextLocation);
             setSeekValue(undefined);
-            window.clearTimeout(saveTimer.current);
-            saveTimer.current = window.setTimeout(
-                () =>
-                    void window.bihon!.books.saveProgress(bookId, {
-                        cfi: nextLocation.cfi,
-                        fraction: nextLocation.fraction ?? 0,
-                    }),
-                500,
-            );
+            if (nextLocation.cfi) {
+                pending = nextLocation;
+                window.clearTimeout(saveTimer);
+                saveTimer = window.setTimeout(flushProgress, 350);
+            }
         };
         const onDrawAnnotation = (event: Event) => {
             const { detail } = event as CustomEvent<{
@@ -388,11 +447,17 @@ export function BookReader() {
             }
         };
         const open = async () => {
+            setReady(false);
+            setOpenFailed(false);
             const record = (await window.bihon!.books.list()).find((item) => item.id === bookId);
+            if (disposed) {
+                return;
+            }
             if (!record) {
                 throw new Error('Book not found.');
             }
             setBook(record);
+            setBookmarks(record.bookmarks ?? []);
             setLocation({ fraction: record.progress.fraction });
             await element.open(`bihon-book://library/book/${bookId}`);
             if (disposed) {
@@ -418,13 +483,22 @@ export function BookReader() {
                 description: formatTitle(metadata.description),
                 coverDataUrl: cover && !record.coverFile ? await blobToDataUrl(cover) : undefined,
             });
-            setBook(finalized);
+            if (!disposed) {
+                setBook(finalized);
+            }
         };
-        void open().catch(defaultPromiseErrorHandler('BookReader::open'));
+        void open().catch((error) => {
+            if (!disposed) {
+                setOpenFailed(true);
+                defaultPromiseErrorHandler('BookReader::open')(error);
+            }
+        });
         return () => {
             disposed = true;
             searchRun.current += 1;
-            window.clearTimeout(saveTimer.current);
+            window.removeEventListener('pagehide', flushProgress);
+            element.removeEventListener('relocate', onRelocate);
+            flushProgress();
             element.clearSearch();
             element.close();
             element.remove();
@@ -579,6 +653,15 @@ export function BookReader() {
                         onClick={() => setPanel(panel === 'contents' ? null : 'contents')}
                     >
                         <MenuBookIcon />
+                    </IconButton>
+                </Tooltip>
+                <Tooltip title="Bookmarks (Ctrl+D to toggle this page)">
+                    <IconButton
+                        aria-label="Bookmarks"
+                        color={panel === 'bookmarks' || bookmarked ? 'primary' : 'default'}
+                        onClick={() => setPanel(panel === 'bookmarks' ? null : 'bookmarks')}
+                    >
+                        {bookmarked ? <BookmarkIcon /> : <BookmarkBorderIcon />}
                     </IconButton>
                 </Tooltip>
                 <Tooltip title="Find in book (Ctrl+F)">
@@ -742,6 +825,50 @@ export function BookReader() {
                                         This book does not provide a table of contents.
                                     </Typography>
                                 )}
+                            </Stack>
+                        )}
+                        {panel === 'bookmarks' && (
+                            <Stack spacing={1} sx={{ p: 2 }}>
+                                <Button
+                                    disabled={!location.cfi || bookmarkBusy}
+                                    variant={bookmarked ? 'outlined' : 'contained'}
+                                    onClick={toggleBookmark}
+                                    sx={{ minHeight: 44, mb: 1 }}
+                                >
+                                    {bookmarked ? 'Remove current bookmark' : 'Bookmark this page'}
+                                </Button>
+                                {!bookmarks.length && (
+                                    <Typography color="text.secondary" align="center" sx={{ py: 3 }}>
+                                        No bookmarks in this book yet.
+                                    </Typography>
+                                )}
+                                {bookmarks.map((item) => (
+                                    <Stack key={item.cfi} direction="row" sx={{ alignItems: 'center' }}>
+                                        <Button
+                                            aria-label={`Go to bookmark: ${item.label}`}
+                                            color={item.cfi === location.cfi ? 'primary' : 'inherit'}
+                                            onClick={() => {
+                                                setPanel(null);
+                                                navigateSafely(() => view.current!.goTo(item.cfi));
+                                            }}
+                                            sx={{ flex: 1, minWidth: 0, minHeight: 48, textTransform: 'none', gap: 1 }}
+                                        >
+                                            <Typography noWrap sx={{ flex: 1, textAlign: 'left' }}>
+                                                {item.label}
+                                            </Typography>
+                                            <Typography variant="body2" color="text.secondary">
+                                                {Math.round(item.fraction * 100)}%
+                                            </Typography>
+                                        </Button>
+                                        <IconButton
+                                            aria-label={`Remove bookmark: ${item.label}`}
+                                            disabled={bookmarkBusy}
+                                            onClick={() => void changeBookmark(item, false)}
+                                        >
+                                            <DeleteOutlineIcon />
+                                        </IconButton>
+                                    </Stack>
+                                ))}
                             </Stack>
                         )}
                         {panel === 'search' && (
@@ -968,6 +1095,13 @@ export function BookReader() {
                     </Box>
                 </>
             )}
+            <Snackbar
+                key={notice}
+                message={notice}
+                open={!!notice}
+                autoHideDuration={2200}
+                onClose={() => setNotice('')}
+            />
             {!ready && (
                 <Stack
                     spacing={2}
@@ -980,8 +1114,19 @@ export function BookReader() {
                         justifyContent: 'center',
                     }}
                 >
-                    <CircularProgress />
-                    <Typography>Opening EPUB…</Typography>
+                    {openFailed ? (
+                        <>
+                            <Typography>Could not open this EPUB.</Typography>
+                            <Button variant="contained" onClick={() => navigate(AppRoutes.books.path)}>
+                                Back to Books
+                            </Button>
+                        </>
+                    ) : (
+                        <>
+                            <CircularProgress />
+                            <Typography>Opening EPUB…</Typography>
+                        </>
+                    )}
                 </Stack>
             )}
         </Box>

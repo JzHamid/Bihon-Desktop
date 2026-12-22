@@ -159,6 +159,7 @@ async function boot() {
   handle('bihon:books-import', importBooks);
   handle('bihon:books-finalize', (id, metadata) => books.finalize(id, metadata));
   handle('bihon:books-progress', (id, progress) => books.saveProgress(id, progress));
+  handle('bihon:books-bookmark', (id, bookmark, enabled) => books.setBookmark(id, bookmark, enabled));
   handle('bihon:books-remove', removeBook);
   handle('bihon:catalogs-list', () => books.catalogs());
   handle('bihon:catalogs-add', input => books.addCatalog(input));
@@ -201,6 +202,6 @@ else {
     if (busy) { dialog.showMessageBox(window, { message: 'Bihon is preparing or moving your library. Please wait for the operation to finish.' }); return; }
     quitting = true;
     clearTimeout(defaultRetry);
-    Promise.resolve(server?.stop()).then(() => app.quit()).catch(async error => { quitting = false; await showError(error); });
+    Promise.resolve(server?.stop()).then(() => books?.queue).then(() => app.quit()).catch(async error => { quitting = false; await showError(error); });
   });
 }

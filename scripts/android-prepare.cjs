@@ -89,6 +89,16 @@ function patchSource(directory, version) {
     const pattern = /        <activity\n            android:name="\.ui\.setting\.track\.TrackLoginActivity"[\s\S]*?        <\/activity>/g;
     if ([...text.matchAll(pattern)].length !== 1) throw new Error('OAuth activity context changed');
     return text.replace(pattern, `        <activity
+            android:name="app.bihon.android.books.BookShelfActivity"
+            android:exported="false" />
+        <activity
+            android:name="app.bihon.android.books.BookCatalogActivity"
+            android:exported="false" />
+        <activity
+            android:name="app.bihon.android.books.EpubReaderActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".ui.setting.track.TrackLoginActivity"
             android:exported="false"
             android:label="@string/track_activity_name" />`);
@@ -130,6 +140,41 @@ function patchSource(directory, version) {
   });
   update('app/src/main/java/eu/kanade/tachiyomi/data/updater/AppUpdateChecker.kt', text => {
     return replaceOnce(replaceOnce(text, '"mihonapp/mihon-preview"', '"JzHamid/Bihon-Desktop"', 'AppUpdateChecker.kt'), '"mihonapp/mihon"', '"JzHamid/Bihon-Desktop"', 'AppUpdateChecker.kt');
+  });
+
+  // The library shortcut remains accessible in a fresh library; More also
+  // offers a text label and is available when the library tab is hidden.
+  const booksImports = `import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
+import app.bihon.android.books.BookShelfActivity
+import mihon.icons.materialsymbols.rounded.CollectionsBookmark
+`;
+  const launchBooks = 'context.startActivity(Intent(context, BookShelfActivity::class.java))';
+  update('app/src/main/java/eu/kanade/presentation/library/components/LibraryToolbar.kt', text => {
+    const file = 'LibraryToolbar.kt';
+    text = replaceOnce(text, 'import androidx.compose.foundation.isSystemInDarkTheme', booksImports + 'import androidx.compose.foundation.isSystemInDarkTheme', file);
+    text = replaceOnce(text, '    val pillAlpha =', '    val context = LocalContext.current\n    val pillAlpha =', file);
+    return replaceOnce(text, '                    AppBar.Action(\n                        title = stringResource(MR.strings.action_filter),', `                    AppBar.Action(
+                        title = "Books",
+                        icon = MaterialSymbols.Rounded.CollectionsBookmark,
+                        onClick = { ${launchBooks} },
+                    ),
+                    AppBar.Action(
+                        title = stringResource(MR.strings.action_filter),`, file);
+  });
+  update('app/src/main/java/eu/kanade/presentation/more/MoreScreen.kt', text => {
+    const file = 'MoreScreen.kt';
+    text = replaceOnce(text, 'import androidx.compose.foundation.layout.PaddingValues', booksImports + 'import androidx.compose.foundation.layout.PaddingValues', file);
+    text = replaceOnce(text, '    val uriHandler =', '    val context = LocalContext.current\n    val uriHandler =', file);
+    return replaceOnce(text, '            item {\n                val downloadQueueState = downloadQueueStateProvider()', `            item {
+                TextPreferenceWidget(
+                    title = "Books",
+                    icon = MaterialSymbols.Rounded.CollectionsBookmark,
+                    onPreferenceClick = { ${launchBooks} },
+                )
+            }
+            item {
+                val downloadQueueState = downloadQueueStateProvider()`, file);
   });
 
   // Native Android stores use their own APK index, not the desktop JVM repository.
@@ -175,7 +220,7 @@ function patchSource(directory, version) {
     return replaceOnce(text, 'uriHandler.openUri("https://mihon.app/privacy/")', 'uriHandler.openUri("https://github.com/JzHamid/Bihon-Desktop/blob/main/docs/android.md#privacy")', 'AboutScreen.kt');
   });
 
-  fs.writeFileSync(path.join(directory, 'BIHON-NOTICE.txt'), `Bihon Android ${version}\nBased on Mihon ${upstream.tag} (${upstream.revision}).\nCopyright the Mihon and Tachiyomi contributors; licensed under Apache-2.0.\nBihon changes: application identity, branding, deterministic provenance, one-time pinned Keiyoushi store setup, disabled telemetry/updater and unregistered OAuth clients.\nThe original LICENSE, source copyright notices and dependency license viewer are retained.\nBihon Android is distributed separately from the MPL-2.0 Bihon Desktop application.\n`);
+  fs.writeFileSync(path.join(directory, 'BIHON-NOTICE.txt'), `Bihon Android ${version}\nBased on Mihon ${upstream.tag} (${upstream.revision}).\nCopyright the Mihon and Tachiyomi contributors; licensed under Apache-2.0.\nBihon changes: offline EPUB shelf, reader and OPDS discovery, application identity, branding, deterministic provenance, one-time pinned Keiyoushi store setup, disabled telemetry/updater and unregistered OAuth clients.\nThe original LICENSE, source copyright notices and dependency license viewer are retained.\nBihon Android is distributed separately from the MPL-2.0 Bihon Desktop application.\n`);
   fs.writeFileSync(path.join(directory, 'BIHON-BUILD.md'), `# Bihon Android ${version}\n\nThis is the complete patched source for Bihon Android, based on Mihon ${upstream.tag} at ${upstream.revision}. Use JDK ${upstream.java}, Android SDK platform ${upstream.compileAndroidApi}, and NDK ${upstream.ndk}.\n\nRun ./gradlew assembleRelease testDebugUnitTest verifySqlDelightMigration -Pdist=foss -Pinclude-telemetry=false -Penable-updater=false (gradlew.bat on Windows). The universal APK is app/build/outputs/apk/release/app-universal-release.apk.\n\nOrdinary local builds use the Android debug signing certificate. Production builds set BIHON_ANDROID_RELEASE=true and BIHON_ANDROID_KEYSTORE_PATH, BIHON_ANDROID_KEYSTORE_PASSWORD, BIHON_ANDROID_KEY_ALIAS, BIHON_ANDROID_KEY_PASSWORD to a persistent private signing identity. Signing material is intentionally absent from this source.\n\nThe Android application ID is ${upstream.applicationId}. Telemetry and the upstream updater are disabled. OAuth trackers without Bihon registrations are unavailable; Komga, Kavita, Suwayomi and MangaUpdates remain available. The upstream LICENSE and all source copyright notices are retained.\n`);
   const assets = path.join(directory, 'app/src/main/assets');
   fs.mkdirSync(assets, { recursive: true });

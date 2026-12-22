@@ -7,6 +7,7 @@
  */
 
 type BookProgress = { fraction: number; cfi?: string; updatedAt: string };
+type BookBookmark = { cfi: string; fraction: number; label: string };
 type BookRecord = {
     id: string;
     fileName: string;
@@ -21,6 +22,7 @@ type BookRecord = {
     updatedAt: string;
     source: { kind: 'import' | 'opds'; catalogId?: string; acquisitionUrl?: string };
     progress: BookProgress;
+    bookmarks?: BookBookmark[];
     duplicate?: boolean;
 };
 type CatalogRecord = { id: string; name: string; url: string; builtIn: boolean; allowInsecure: boolean };
@@ -54,6 +56,7 @@ interface Window {
                 },
             ): Promise<BookRecord>;
             saveProgress(id: string, progress: Pick<BookProgress, 'fraction' | 'cfi'>): Promise<BookProgress>;
+            setBookmark(id: string, bookmark: BookBookmark, enabled: boolean): Promise<BookBookmark[]>;
             remove(id: string): Promise<boolean>;
         };
         catalogs: {

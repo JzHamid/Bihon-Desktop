@@ -30,6 +30,40 @@ test('metadata is sanitized and progress is clamped', async t => {
   assert.equal((await f.service.saveProgress(book.id, { fraction: 2, cfi: ' epubcfi(/6/2) ' })).fraction, 1);
 });
 
+test('bookmarks survive reopening a legacy book and are ordered independently of reading progress', async t => {
+  const f = await fixture(t);
+  const [book] = await f.service.importFiles([f.source]);
+  assert.equal(book.bookmarks, undefined);
+  const later = { cfi: 'epubcfi(/6/6!/4)', label: 'Last chapter', fraction: 0.8 };
+  const earlier = { cfi: 'epubcfi(/6/2!/4)', label: '  First\nchapter ', fraction: -1 };
+  const mutations = Promise.all([
+    f.service.setBookmark(book.id, later, true),
+    f.service.saveProgress(book.id, { fraction: 0.25, cfi: 'epubcfi(/6/4)' }),
+    f.service.setBookmark(book.id, earlier, true),
+    f.service.setBookmark(book.id, later, true),
+  ]);
+  const [latest] = await f.service.list();
+  await mutations;
+  assert.deepEqual(latest.bookmarks, [{ ...earlier, label: 'First chapter', fraction: 0 }, later]);
+  const reopened = new BookService({ stateDir: f.service.stateDir, downloadsPath: f.service.downloadsPath });
+  const [restored] = await reopened.list();
+  assert.deepEqual(restored.bookmarks, latest.bookmarks);
+  assert.equal(restored.progress.cfi, 'epubcfi(/6/4)');
+  assert.deepEqual(await reopened.setBookmark(book.id, earlier, false), [later]);
+  assert.deepEqual(await reopened.setBookmark(book.id, earlier, false), [later]);
+  assert.equal((await reopened.list())[0].progress.fraction, 0.25);
+});
+
+test('invalid bookmark targets cannot change the book index', async t => {
+  const f = await fixture(t);
+  const [book] = await f.service.importFiles([f.source]);
+  for (const cfi of [undefined, '', 'https://example.com/', 'epubcfi(/6\n)', 'epubcfi(/' + '1'.repeat(4000) + ')']) {
+    await assert.rejects(f.service.setBookmark(book.id, { cfi }, true), /Invalid bookmark/);
+  }
+  await assert.rejects(f.service.setBookmark('missing', { cfi: 'epubcfi(/6/2)' }, true), /Book not found/);
+  assert.equal((await f.service.list())[0].bookmarks, undefined);
+});
+
 test('deletion removes only the indexed managed copy', async t => {
   const f = await fixture(t); const [book] = await f.service.importFiles([f.source]);
   assert.equal(await f.service.remove(book.id), true);

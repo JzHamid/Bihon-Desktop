@@ -19,6 +19,7 @@ import CircularProgress from '@mui/material/CircularProgress';
 import IconButton from '@mui/material/IconButton';
 import LinearProgress from '@mui/material/LinearProgress';
 import MenuItem from '@mui/material/MenuItem';
+import Snackbar from '@mui/material/Snackbar';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
@@ -76,6 +77,8 @@ export function Books() {
     const [query, setQuery] = useState('');
     const [sort, setSort] = useState('recent');
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState('');
+    const [importing, setImporting] = useState(false);
     useAppTitle('Books');
     const refresh = useCallback(async () => {
         const records = await window.bihon!.books.list();
@@ -88,7 +91,11 @@ export function Books() {
         }
     }, []);
     useEffect(() => {
-        refresh().catch(defaultPromiseErrorHandler('Books::refresh'));
+        refresh().catch((reason) => {
+            setError('Could not load this shelf.');
+            setLoading(false);
+            defaultPromiseErrorHandler('Books::refresh')(reason);
+        });
     }, [refresh]);
     const visible = useMemo(
         () =>
@@ -102,9 +109,16 @@ export function Books() {
         [books, query, sort],
     );
     const importBooks = async () => {
-        const imported = await window.bihon!.books.import();
-        await hydrateBooks(imported);
-        await refresh();
+        setImporting(true);
+        try {
+            const imported = await window.bihon!.books.import();
+            await hydrateBooks(imported);
+        } catch {
+            setError('Could not import every file. Choose valid DRM-free EPUBs up to 500 MB each.');
+        } finally {
+            setImporting(false);
+            await refresh().catch(() => setError('Could not refresh this shelf.'));
+        }
     };
     const remove = async (id: string) => {
         if (await window.bihon!.books.remove(id)) {
@@ -114,6 +128,13 @@ export function Books() {
     let shelf;
     if (loading) {
         shelf = <CircularProgress />;
+    } else if (!visible.length && query) {
+        shelf = (
+            <Box sx={{ py: 10, textAlign: 'center' }}>
+                <Typography variant="h6">No matching books</Typography>
+                <Button onClick={() => setQuery('')}>Clear search</Button>
+            </Box>
+        );
     } else if (!visible.length) {
         shelf = (
             <Box sx={{ py: 10, textAlign: 'center' }}>
@@ -161,6 +182,8 @@ export function Books() {
                                 </Typography>
                                 <Typography variant="caption">
                                     {Math.round(book.progress.fraction * 100)}% read
+                                    {!!book.bookmarks?.length &&
+                                        ` · ${book.bookmarks.length} bookmark${book.bookmarks.length === 1 ? '' : 's'}`}
                                 </Typography>
                             </CardContent>
                         </CardActionArea>
@@ -209,12 +232,14 @@ export function Books() {
                     variant="contained"
                     startIcon={<AddIcon />}
                     onClick={() => void importBooks()}
+                    disabled={importing}
                     sx={{ height: 48, minWidth: { sm: 152 }, whiteSpace: 'nowrap' }}
                 >
-                    Import EPUBs
+                    {importing ? 'Importing…' : 'Import EPUBs'}
                 </Button>
             </Stack>
             {shelf}
+            <Snackbar message={error} open={!!error} autoHideDuration={5000} onClose={() => setError('')} />
         </Stack>
     );
 }

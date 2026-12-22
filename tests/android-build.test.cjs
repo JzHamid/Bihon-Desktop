@@ -5,9 +5,19 @@ const path = require('node:path');
 const { root, upstream, prepare, sourceTemplates, hash, androidVersionCode, insideWorkspace } = require('../scripts/android-prepare.cjs');
 const { verifyApk, normalizeFingerprint, signerCertificates } = require('../scripts/android-collect.cjs');
 const { findAndroidTool, sdkInvocation, runAndroidTool } = require('../scripts/android-sdk.cjs');
-const { assertSameProcess, assertHealthyLogs, captureLogcat } = require('../scripts/android-smoke.cjs');
+const { assertSameProcess, assertHealthyLogs, captureLogcat, buttonCenter } = require('../scripts/android-smoke.cjs');
 const version = require('../package.json').version;
 fs.mkdirSync(path.join(root, '.test-data'), { recursive: true });
+
+test('Android Books smoke taps visible app controls by text or accessible description', () => {
+  const xml = '<node package="android" text="Next" bounds="[0,0][80,80]" />' +
+    '<node package="' + upstream.applicationId + '" text="Next" bounds="[0,0][0,0]" />' +
+    '<node package="' + upstream.applicationId + '" text="Next" bounds="[201,98][260,134]" />' +
+    '<node content-desc="Add bookmark" package="' + upstream.applicationId + '" bounds="[30,20][50,70]" />';
+  assert.deepEqual(buttonCenter(xml, 'Next'), [230, 116]);
+  assert.deepEqual(buttonCenter(xml, 'Add bookmark'), [40, 45]);
+  assert.throws(() => buttonCenter(xml, 'Remove bookmark'), /No visible/);
+});
 
 test('Android source preparation rejects an unpinned archive before extraction', async () => {
   const directory = fs.mkdtempSync(path.join(root, '.test-data', 'android-corrupt-'));
